@@ -34,6 +34,16 @@ TRADES = {
 }
 
 
+def report_key(name):
+    m = re.search(r"(\d{6})\.pdf$", name)
+    return m.group(1) if m else name
+
+
+def report_label(name):
+    m = re.search(r"(\d\d)년[ _]*([^_ ]+?)_", name)
+    return f"{m.group(1)}년 {m.group(2)}" if m else name
+
+
 def page_text(pdf, p):
     return subprocess.run(["pdftotext", "-f", str(p), "-l", str(p), "-layout", str(pdf), "-"],
                           capture_output=True, text=True, check=True).stdout
@@ -102,7 +112,8 @@ def main():
                 sys.exit(f"알 수 없는 공종 '{t}': {f} {p}쪽")
         items.append({**scans[f][p], "원본파일": f, "쪽": p, "주공종": r["주공종"],
                       "관련공종": trades[1:], "비고": r["비고"]})
-    items.sort(key=lambda i: (i["보고일"], i["원본파일"], i["쪽"]))
+    # 원본 쪽의 보고일이 갱신되지 않은 경우가 있어, 보고서 파일 날짜(파일명 끝 6자리) 순으로 정렬
+    items.sort(key=lambda i: (report_key(i["원본파일"]), i["쪽"]))
 
     OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.glob("*_피드백_누적.pdf"):
@@ -117,7 +128,7 @@ def main():
         for i in sel:
             w.add_page(readers[i["원본파일"]].pages[i["쪽"] - 1])
             mark = "" if i["주공종"] == code else " (관련)"
-            w.add_outline_item(f"{i['보고일']} {i['구분']} {i['번호']} {i['제목']}{mark}", len(w.pages) - 1)
+            w.add_outline_item(f"{report_label(i['원본파일'])} {i['구분']} {i['번호']} {i['제목']}{mark}", len(w.pages) - 1)
         w.add_metadata({"/Title": f"{name} 피드백 누적본"})
         with open(OUT / f"{name}_피드백_누적.pdf", "wb") as fh:
             w.write(fh)
@@ -132,16 +143,16 @@ def write_xlsx(items, counts):
     wb = Workbook()
     ws = wb.active
     ws.title = "분류표"
-    hdr = ["보고일", "원본 구분", "번호", "제목", "요약(문제 ⇒ 개선)", "분류", "주공종", "관련공종", "비고", "원본파일", "쪽"]
+    hdr = ["보고서", "보고일", "원본 구분", "번호", "제목", "요약(문제 ⇒ 개선)", "분류", "주공종", "관련공종", "비고", "원본파일", "쪽"]
     ws.append(hdr)
     for i in items:
-        ws.append([i["보고일"], i["구분"], i["번호"], i["제목"], i["요약"], i["분류"], TRADES[i["주공종"]],
+        ws.append([report_label(i["원본파일"]), i["보고일"], i["구분"], i["번호"], i["제목"], i["요약"], i["분류"], TRADES[i["주공종"]],
                    ", ".join(TRADES[t] for t in i["관련공종"]), i["비고"], i["원본파일"], i["쪽"]])
-    style(ws, [12, 11, 8, 34, 70, 16, 16, 24, 30, 40, 6])
+    style(ws, [12, 11, 11, 8, 34, 70, 16, 16, 24, 30, 40, 6])
     for row in ws.iter_rows(min_row=2):
-        row[6].fill = PatternFill("solid", fgColor="FFF2CC")
-    ws.freeze_panes = "E2"
-    ws.auto_filter.ref = f"A1:K{len(items) + 1}"
+        row[7].fill = PatternFill("solid", fgColor="FFF2CC")
+    ws.freeze_panes = "F2"
+    ws.auto_filter.ref = f"A1:L{len(items) + 1}"
 
     ws2 = wb.create_sheet("공종별 건수")
     ws2.append(["공종", "주공종", "관련공종", "PDF 쪽수"])
